@@ -3,34 +3,34 @@ import api from "./axios";
 // 결재 승인 API
 export const approve = async (approvalId, note) => {
     return api.post(`/approvals/${approvalId}/approve`, {
-        note
+        note,
     });
 };
 
 // 결재 반려 API
 export const reject = async (approvalId, note) => {
     return api.post(`/approvals/${approvalId}/reject`, {
-        note
+        note,
     });
 };
 
 // 결재 상신 API
-export const submitApproval = async (formData) => {
-    const res = await api.post("/approvals", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-    });
+export const submitApproval = async (payload) => {
+    const res = await api.post("/approvals", payload);
     return res.data;
 };
 
 // 결재선 템플릿 등록 API
 export const registerApprovalTemplate = async (payload) => {
     return api.post("/approval-templates", payload).then((res) => res.data);
-}
+};
 
 // 결재선 템플릿 삭제 API
 export const deleteApprovalTemplate = async (approvalTemplateId) => {
-    return api.delete(`/approval-templates/${approvalTemplateId}`).then((res) => res.data);
-}
+    return api
+        .delete(`/approval-templates/${approvalTemplateId}`)
+        .then((res) => res.data);
+};
 
 // 결재 상세 조회 API
 export const getApprovalDetail = async (approvalId) => {
@@ -64,4 +64,14 @@ export const getProcessedApprovals = async (params = {}) => {
 // 참조 문서함 조회 API
 export const getReferencedApprovals = async (params = {}) => {
     return api.get("/approvals/referenced", { params }).then((res) => res.data);
+};
+
+// Presigned URL 발급 API
+export const generatedPresignedUrl = async (fileName, fileType) => {
+    return api
+        .post("/files/presigned-url", {
+            fileName: fileName,
+            contentType: fileType,
+        })
+        .then((res) => res.data);
 };

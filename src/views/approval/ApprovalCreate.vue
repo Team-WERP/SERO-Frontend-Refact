@@ -271,7 +271,7 @@
                                     </path>
                                 </svg>
                                 <span class="text-sm font-medium">{{ formData.relatedDoc.url.split("/").pop()
-                                }}</span>
+                                    }}</span>
                             </div>
                             <a :href="formData.relatedDoc.url" target="_blank"
                                 class="text-xs text-slate-400 hover:text-white flex items-center gap-1 transition-colors">
@@ -358,7 +358,7 @@ import ApprovalLineModal from '@/components/approval/ApprovalLineModal.vue';
 import { useApprovalLineStore } from '@/stores/approvalLine';
 import { useUserStore } from '@/stores/user';
 import { EMPLOYEE_RANK, EMPLOYEE_POSITION, APPROVAL_TYPE, DOC_TYPE_LABEL } from '@/constants/approval.js';
-import { submitApproval as submitApprovalAPI } from '@/api/approval.js';
+import { submitApproval as submitApprovalAPI, generatedPresignedUrl } from '@/api/approval.js';
 import { getSODetail } from '@/api/order/salesOrder.js';
 import { getPRDetail } from '@/api/production/productionRequest.js';
 import { getGIDetail } from '@/api/shipping/goodsIssue.js';
@@ -423,14 +423,56 @@ const openApprovalModal = () => {
 };
 
 
-const handleFileChange = (e) => {
+const handleFileChange = async (e) => {
     const newFiles = Array.from(e.target.files);
-    formData.files = [...formData.files, ...newFiles];
+    await uploadFilesToS3(newFiles);
 };
 
-const handleFileDrop = (e) => {
+const handleFileDrop = async (e) => {
     const droppedFiles = Array.from(e.dataTransfer.files);
-    formData.files = [...formData.files, ...droppedFiles];
+    await uploadFilesToS3(droppedFiles);
+};
+
+// S3 업로드 함수
+const uploadFilesToS3 = async (files) => {
+    for (const file of files) {
+        try {
+
+            console.log('📁 파일명:', file.name);
+            console.log('📝 Content-Type:', file.type);
+            console.log('💾 파일 크기:', file.size);
+
+
+            // 1. Presigned URL 발급
+            const presignedData = await generatedPresignedUrl(
+                file.name,
+                file.type
+            );
+
+            console.log('🔗 Presigned URL:', presignedData.presignedUrl);
+            console.log('🌐 S3 URL:', presignedData.s3Url);
+
+            // 2. S3에 파일 업로드
+            await fetch(presignedData.presignedUrl, {
+                method: 'PUT',
+                body: file,
+                headers: {
+                    'Content-Type': file.type
+                }
+            });
+
+            // 3. 업로드된 파일 정보를 formData에 저장
+            formData.files.push({
+                originalFileName: file.name,
+                s3Url: presignedData.s3Url,
+                size: file.size // UI 표시용
+            });
+
+        } catch (error) {
+            console.error('파일 업로드 실패:', file.name, error);
+            alert(`${file.name} 업로드에 실패했습니다.`);
+        }
+    }
 };
 
 const removeFile = (idx) => {
@@ -490,10 +532,10 @@ const submitApproval = async () => {
     if (!validateRelatedDoc()) return;
     if (!validateContent()) return;
 
-    const formDataToSend = buildApprovalFormData(formData, approvalFlow.value);
+    const requestData = buildApprovalFormData(formData);
 
     try {
-        const res = await submitApprovalAPI(formDataToSend);
+        const res = await submitApprovalAPI(requestData);
         const approvalId = res.approvalId;
 
         alert('결재 상신이 완료되었습니다.');
@@ -548,25 +590,21 @@ const buildApprovalFormData = (formData) => {
         ...referenceList
     ];
 
-    // 5. requestDTO 생성
-    const requestDTO = {
+    // 첨부파일 정보 구성 (S3 URL만 전송)
+    const approvalAttachments = formData.files.map(file => ({
+        originalFileName: file.originalFileName,
+        s3Url: file.s3Url
+    }));
+
+    // JSON 객체로 반환 (FormData 아님!)
+    return {
         title: formData.title,
         content: formData.content,
         refCode: docCode,
         approvalTargetType: docCode.slice(0, 2),
-        approvalLines: allLines
+        approvalLines: allLines,
+        approvalAttachments: approvalAttachments
     };
-
-    // 6. FormData
-    const formDataToSend = new FormData();
-    formDataToSend.append('requestDTO', new Blob([JSON.stringify(requestDTO)], { type: 'application/json' }));
-
-    // 7. 파일 추가
-    if (formData.files?.length) {
-        formData.files.forEach(file => formDataToSend.append('files', file));
-    }
-
-    return formDataToSend;
 };
 
 watch(
@@ -782,4 +820,6 @@ const mapRefDoc = (type, res) => {
             return null;
     }
 };
+
+
 </script>
